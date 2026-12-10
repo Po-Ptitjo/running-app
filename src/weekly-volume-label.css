@@ -1,0 +1,4 @@
+/* Hide the redundant descriptor next to the weekly kilometre total. */
+.weekly-km small {
+  display: none !important;
+}
