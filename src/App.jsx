@@ -1,99 +1,68 @@
-import { useState } from 'react'
-import { useTraining } from './hooks/useTraining'
-import BottomNav from './components/BottomNav'
-import ProgramView from './views/ProgramView'
-import TodayView from './views/TodayView'
-import ProgressView from './views/ProgressView'
-import SettingsView from './views/SettingsView'
+import { useEffect, useMemo, useState } from 'react'
+import { Activity, CalendarDays, Check, ChevronDown, Copy, Flag, Footprints, MoreHorizontal, Pencil, Plus, Save, Trash2, Trophy, X } from 'lucide-react'
+
+const TYPES = {
+  footing: { label: 'Footing', icon: Footprints, color: '#91d8b2', tint: 'rgba(145,216,178,.12)' },
+  longue: { label: 'Sortie longue', icon: Activity, color: '#e5b46a', tint: 'rgba(229,180,106,.13)' },
+  fractionne: { label: 'Fractionné', icon: CalendarDays, color: '#b3a5f5', tint: 'rgba(179,165,245,.14)' },
+  course: { label: 'Course', icon: Flag, color: '#ed8d82', tint: 'rgba(237,141,130,.13)' },
+}
+const uid = () => Math.random().toString(36).slice(2, 10)
+const blankPlan = (name, weeks, days) => ({ id: uid(), name, daysPerWeek: days, weeks: Array.from({ length: weeks }, () => ({ days: Array.from({ length: days }, () => null) })) })
+const readPlans = () => { try { return JSON.parse(localStorage.getItem('runpace-plans-v2') || '[]') } catch { return [] } }
+const paceFor = (distance, time) => {
+  const km = Number(distance), minutes = Number(time)
+  if (!km || !minutes || km <= 0 || minutes <= 0) return ''
+  const raw = Math.round(minutes / km * 60), whole = Math.floor(raw / 60), seconds = raw % 60
+  return `${whole}:${String(seconds).padStart(2, '0')}/km`
+}
+const timeLabel = time => { if (!time) return ''; const n = Number(time), h = Math.floor(n / 60), m = Math.round(n % 60); return h ? `${h} h ${String(m).padStart(2, '0')}` : `${m} min` }
+
+function Modal({ title, onClose, children, wide = false }) {
+  return <div className="overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}><section className={`modal ${wide ? 'modal-wide' : ''}`} role="dialog" aria-modal="true"><div className="modal-head"><div><span className="eyebrow">RUNPACE · PLANIFICATION</span><h2>{title}</h2></div><button className="icon-button" onClick={onClose} aria-label="Fermer"><X size={19}/></button></div>{children}</section></div>
+}
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('program')
+  const [plans, setPlans] = useState(readPlans)
+  const [activeId, setActiveId] = useState(() => localStorage.getItem('runpace-active-v2') || '')
+  const [view, setView] = useState('plan'), [week, setWeek] = useState(0)
+  const [sessionEditor, setSessionEditor] = useState(null), [planEditor, setPlanEditor] = useState(false)
+  const [editingPlan, setEditingPlan] = useState(false), [menuPlan, setMenuPlan] = useState('')
+  const activePlan = plans.find(p => p.id === activeId) || plans[0]
+  useEffect(() => { localStorage.setItem('runpace-plans-v2', JSON.stringify(plans)) }, [plans])
+  useEffect(() => { if (activePlan && activePlan.id !== activeId) setActiveId(activePlan.id); else localStorage.setItem('runpace-active-v2', activeId) }, [activePlan, activeId])
+  useEffect(() => { if (activePlan && week > activePlan.weeks.length - 1) setWeek(Math.max(0, activePlan.weeks.length - 1)) }, [activePlan, week])
+  const allSessions = useMemo(() => activePlan?.weeks.flatMap(w => w.days).filter(Boolean) || [], [activePlan])
+  const completed = allSessions.filter(s => s.done).length
+  const currentWeek = activePlan?.weeks[week]
+  const updatePlan = (id, updater) => setPlans(prev => prev.map(p => p.id === id ? updater(p) : p))
+  const changeDays = count => { if (activePlan) updatePlan(activePlan.id, p => ({ ...p, daysPerWeek: count, weeks: p.weeks.map(w => ({ days: Array.from({ length: count }, (_, i) => w.days[i] || null) })) })) }
+  const saveSession = session => { updatePlan(activePlan.id, p => ({ ...p, weeks: p.weeks.map((w, wi) => wi !== session.week ? w : ({ days: w.days.map((d, di) => di === session.day ? { ...session, week: undefined, day: undefined } : d) })) })); setSessionEditor(null) }
+  const deleteSession = (wi, di) => updatePlan(activePlan.id, p => ({ ...p, weeks: p.weeks.map((w, i) => i === wi ? { days: w.days.map((d, j) => j === di ? null : d) } : w) }))
+  const createPlan = ({ name, weeks, days }) => { const p = blankPlan(name, weeks, days); setPlans(old => [...old, p]); setActiveId(p.id); setWeek(0); setView('plan'); setPlanEditor(false) }
+  const removePlan = id => { const left = plans.filter(p => p.id !== id); setPlans(left); if (activeId === id) setActiveId(left[0]?.id || ''); setMenuPlan('') }
+  const duplicatePlan = plan => { const clone = { ...JSON.parse(JSON.stringify(plan)), id: uid(), name: `${plan.name} (copie)` }; setPlans(prev => [...prev, clone]); setActiveId(clone.id); setMenuPlan('') }
+  const renamePlan = name => { if (name.trim()) updatePlan(activePlan.id, p => ({ ...p, name: name.trim() })); setEditingPlan(false) }
+  const toggleDone = (wi, di) => updatePlan(activePlan.id, p => ({ ...p, weeks: p.weeks.map((w, i) => i === wi ? ({ days: w.days.map((s, j) => j === di && s ? { ...s, done: !s.done } : s) }) : w) }))
 
-  const {
-    cycles, activeCycle, activeWeek, settings,
-    currentCycle, currentWeek, currentSessions,
-    paceTable, estimatedChrono,
-    setActiveCycle, setActiveWeek,
-    updateSession, setSessionStatus,
-    generateCycle, updateSettings, applyVmaToCycles,
-    resetData, exportData, importData, getProgressStats,
-  } = useTraining()
-
-  const commonProps = {
-    cycles, activeCycle, activeWeek, settings,
-    currentCycle, currentWeek, currentSessions,
-    onCycleChange: setActiveCycle,
-    onWeekChange: setActiveWeek,
-    onStatusChange: setSessionStatus,
-    onUpdateSession: updateSession,
-    onGenerateCycle: generateCycle,
-  }
-
-  return (
-    <div className="flex flex-col h-full bg-grid" style={{ background: '#07090F' }}>
-      {/* App header */}
-      <header className="flex-shrink-0 flex items-center justify-between px-4"
-        style={{
-          paddingTop: `max(12px, env(safe-area-inset-top))`,
-          paddingBottom: '8px',
-          background: 'rgba(7,9,15,0.97)',
-          borderBottom: '1px solid rgba(255,255,255,0.04)',
-        }}>
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg flex items-center justify-center"
-            style={{ background: 'linear-gradient(135deg, #00D68F, #4D9FFF)' }}>
-            <span style={{ fontSize: '14px' }}>🏃</span>
-          </div>
-          <span className="font-display text-xl tracking-wide text-text-primary">RunPace</span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {/* VMA badge */}
-          {settings.vmaKmh && (
-            <div className="flex items-center gap-1 px-2 py-1 rounded-full"
-              style={{ background: 'rgba(255,102,53,0.12)', border: '1px solid rgba(255,102,53,0.25)' }}>
-              <span className="font-body text-[10px] font-semibold" style={{ color: '#FF6635' }}>
-                VMA {settings.vmaKmh.toFixed(1)}
-              </span>
-            </div>
-          )}
-          {/* Cycle badge */}
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full"
-            style={{ background: 'rgba(0,214,143,0.1)', border: '1px solid rgba(0,214,143,0.2)' }}>
-            <span className="font-body text-xs font-medium" style={{ color: '#00D68F' }}>
-              {currentCycle?.name}
-            </span>
-            <span className="w-1 h-1 rounded-full" style={{ background: 'rgba(0,214,143,0.5)' }} />
-            <span className="font-body text-xs" style={{ color: '#00D68F88' }}>
-              S{activeWeek}
-            </span>
-          </div>
-        </div>
-      </header>
-
-      {/* Main content */}
-      <main className="flex-1 overflow-y-auto scrollbar-hide" style={{ paddingBottom: '80px' }}>
-        {activeTab === 'program' && <ProgramView {...commonProps} />}
-        {activeTab === 'today'   && <TodayView   {...commonProps} />}
-        {activeTab === 'progress' && (
-          <ProgressView getProgressStats={getProgressStats} cycles={cycles} />
-        )}
-        {activeTab === 'settings' && (
-          <SettingsView
-            settings={settings}
-            paceTable={paceTable}
-            estimatedChrono={estimatedChrono}
-            onUpdate={updateSettings}
-            onApplyVma={applyVmaToCycles}
-            onReset={resetData}
-            onExport={exportData}
-            onImport={importData}
-            cycles={cycles}
-          />
-        )}
-      </main>
-
-      <BottomNav active={activeTab} onChange={setActiveTab} />
-    </div>
-  )
+  return <div className="app-shell"><header className="topbar"><a className="brand" href="#" onClick={e => e.preventDefault()}><span className="brand-mark"><Activity size={18}/></span><span>run<span className="brand-light">pace</span></span></a><div className="topbar-right"><span className="autosave"><span className="save-dot"/>Enregistré automatiquement</span><div className="avatar">P</div></div></header>
+    <div className="app-layout"><aside className="sidebar"><div className="side-label">ESPACE RUNNING</div><button className={`nav-item ${view === 'plan' ? 'selected' : ''}`} onClick={() => setView('plan')}><CalendarDays size={18}/> Mon planning</button><button className={`nav-item ${view === 'library' ? 'selected' : ''}`} onClick={() => setView('library')}><Save size={18}/> Mes plans <span className="nav-count">{plans.length}</span></button><div className="side-divider"/><div className="side-label side-plans-label">PLANS SAUVEGARDÉS <button className="tiny-add" onClick={() => setPlanEditor(true)} aria-label="Créer un plan"><Plus size={15}/></button></div>{plans.length ? plans.map(p => <button key={p.id} className={`plan-shortcut ${activePlan?.id === p.id ? 'active-shortcut' : ''}`} onClick={() => { setActiveId(p.id); setWeek(0); setView('plan') }}><span className="shortcut-dot"/>{p.name}</button>) : <p className="sidebar-empty">Vos plans créés apparaîtront ici.</p>}<div className="sidebar-bottom"><div className="quote-mark">“</div><p>Un plan qui s’adapte à vous. Pas l’inverse.</p><span>VOTRE RYTHME, VOS RÈGLES</span></div></aside>
+      <main className="main-content">{!activePlan ? <div className="welcome-card"><span className="welcome-icon"><Footprints size={23}/></span><div className="eyebrow">VOTRE ESPACE D’ENTRAÎNEMENT</div><h1>Chaque objectif<br/>commence par un plan.</h1><p>Créez un programme à votre rythme, séance après séance. Vos plans sont sauvegardés automatiquement sur cet appareil.</p><button className="button button-primary" onClick={() => setPlanEditor(true)}><Plus size={17}/> Créer mon premier plan</button></div> : view === 'plan' ? <>
+        <div className="page-heading"><div><div className="eyebrow">VOTRE ESPACE · PLANIFICATION</div><h1>Mon planning<span className="heading-period">.</span></h1><p>Construisez votre progression, une séance à la fois.</p></div><button className="button button-primary" onClick={() => setSessionEditor({ week, day: currentWeek?.days.findIndex(d => !d) >= 0 ? currentWeek.days.findIndex(d => !d) : 0 })}><Plus size={17}/> Ajouter une séance</button></div>
+        <section className="plan-banner"><div className="plan-banner-main"><div className="plan-symbol"><Trophy size={20}/></div><div className="plan-title-wrap">{editingPlan ? <input autoFocus className="rename-input" defaultValue={activePlan.name} onBlur={e => renamePlan(e.target.value)} onKeyDown={e => e.key === 'Enter' && renamePlan(e.currentTarget.value)}/> : <><h2>{activePlan.name}</h2><button className="text-edit" onClick={() => setEditingPlan(true)}><Pencil size={12}/> Renommer</button></>}</div></div><div className="plan-banner-stats"><div><strong>{activePlan.weeks.length}</strong><span>SEM.</span></div><i/><div><strong>{activePlan.daysPerWeek || currentWeek?.days.length || 0}</strong><span>JOURS / SEM.</span></div><i/><div><strong>{allSessions.length}</strong><span>SÉANCES</span></div></div><button className="banner-more icon-button" aria-label="Options du plan" onClick={() => setMenuPlan(menuPlan === activePlan.id ? '' : activePlan.id)}><MoreHorizontal size={20}/></button>{menuPlan === activePlan.id && <div className="plan-menu"><button onClick={() => duplicatePlan(activePlan)}><Copy size={15}/> Dupliquer le plan</button><button className="danger-action" onClick={() => removePlan(activePlan.id)}><Trash2 size={15}/> Supprimer le plan</button></div>}</section>
+        <section className="progress-section"><div className="progress-label"><span>PROGRESSION GLOBALE</span><strong>{completed}<small> / {allSessions.length} séances</small></strong></div><div className="progress-track"><span style={{ width: `${allSessions.length ? completed / allSessions.length * 100 : 0}%` }}/></div></section>
+        <section className="week-section"><div className="week-heading"><div><div className="eyebrow">VOTRE PROGRAMME</div><h2>Les semaines</h2></div><button className="button button-quiet" onClick={() => setPlanEditor(true)}><Plus size={15}/> Nouveau plan</button></div><div className="week-strip">{activePlan.weeks.map((_, i) => <button key={i} className={`week-tab ${week === i ? 'week-active' : ''}`} onClick={() => setWeek(i)}><span>SEMAINE</span><strong>{String(i + 1).padStart(2, '0')}</strong></button>)}<button className="add-week" onClick={() => updatePlan(activePlan.id, p => ({ ...p, weeks: [...p.weeks, { days: Array.from({ length: p.daysPerWeek || currentWeek.days.length }, () => null) }] }))}><Plus size={17}/><span>Ajouter<br/>une semaine</span></button></div></section>
+        <section className="sessions-section"><div className="sessions-heading"><div><span className="week-kicker">SEMAINE {String(week + 1).padStart(2, '0')}</span><h2>Vos séances <span>· {currentWeek?.days.length || 0} jours</span></h2></div><label className="days-select">Jours / semaine <select value={activePlan.daysPerWeek || currentWeek?.days.length || 3} onChange={e => changeDays(Number(e.target.value))}>{Array.from({ length: 7 }, (_, i) => <option key={i} value={i + 1}>{i + 1} jours</option>)}</select><ChevronDown size={14}/></label></div><div className="session-list">{currentWeek?.days.map((session, di) => session ? <SessionCard key={`${week}-${di}`} session={session} day={di} onEdit={() => setSessionEditor({ ...session, week, day: di })} onDelete={() => deleteSession(week, di)} onDone={() => toggleDone(week, di)}/> : <button className="empty-day" key={`${week}-${di}`} onClick={() => setSessionEditor({ week, day: di })}><span className="day-number">{String(di + 1).padStart(2, '0')}</span><span className="empty-day-copy"><strong>Jour {di + 1}</strong><small>Ajouter une séance à cette journée</small></span><span className="empty-add"><Plus size={18}/></span></button>)}</div><button className="add-session-link" onClick={() => setSessionEditor({ week, day: currentWeek?.days.findIndex(d => !d) >= 0 ? currentWeek.days.findIndex(d => !d) : 0 })}><Plus size={16}/> Ajouter une séance</button></section>
+      </> : <><div className="page-heading"><div><div className="eyebrow">VOTRE ESPACE · BIBLIOTHÈQUE</div><h1>Mes plans<span className="heading-period">.</span></h1><p>Retrouvez et alternez facilement entre vos programmes.</p></div><button className="button button-primary" onClick={() => setPlanEditor(true)}><Plus size={17}/> Créer un plan</button></div><div className="library-grid">{plans.map(p => { const count = p.weeks.flatMap(w => w.days).filter(Boolean).length; return <article className={`library-card ${p.id === activePlan.id ? 'library-current' : ''}`} key={p.id}><div className="library-top"><span className="library-symbol"><Trophy size={19}/></span><button className="icon-button" onClick={() => setMenuPlan(menuPlan === p.id ? '' : p.id)}><MoreHorizontal size={20}/></button>{menuPlan === p.id && <div className="plan-menu"><button onClick={() => duplicatePlan(p)}><Copy size={15}/> Dupliquer le plan</button><button className="danger-action" onClick={() => removePlan(p.id)}><Trash2 size={15}/> Supprimer le plan</button></div>}</div><h2>{p.name}</h2><p>{p.weeks.length} semaines <span>·</span> {p.daysPerWeek || p.weeks[0]?.days.length || 0} jours / semaine</p><div className="library-bottom"><span>{count} séances planifiées</span>{p.id === activePlan.id ? <span className="current-badge"><Check size={13}/> Plan actif</span> : <button className="activate-link" onClick={() => { setActiveId(p.id); setWeek(0); setView('plan') }}>Utiliser ce plan →</button>}</div></article>})}<button className="library-create" onClick={() => setPlanEditor(true)}><span><Plus size={20}/></span><strong>Créer un nouveau plan</strong><small>Composez votre prochain objectif à votre façon.</small></button></div></>}<footer className="page-footer"><span>RUNPACE <i>·</i> VOTRE PLAN, VOTRE ALLURE</span><span>Vos données restent sur cet appareil.</span></footer></main></div>
+    {sessionEditor && activePlan && <SessionModal initial={sessionEditor} onClose={() => setSessionEditor(null)} onSave={saveSession} weeks={activePlan.weeks.length} daysPerWeek={activePlan.daysPerWeek || currentWeek?.days.length || 3}/>}{planEditor && <PlanModal onClose={() => setPlanEditor(false)} onCreate={createPlan}/>}
+  </div>
 }
+
+function SessionCard({ session, day, onEdit, onDelete, onDone }) { const type = TYPES[session.type] || TYPES.footing, Icon = type.icon; return <article className={`session-card ${session.done ? 'session-complete' : ''}`}><div className="day-number">{String(day + 1).padStart(2, '0')}</div><div className="session-type-icon" style={{ color: type.color, background: type.tint }}><Icon size={18}/></div><div className="session-info"><div className="session-meta"><span className="type-label" style={{ color: type.color }}>{type.label}</span><span className="meta-dot"/>{session.title || `Séance ${day + 1}`}</div><h3>{session.title || type.label}</h3><div className="session-details">{session.distance && <span>{session.distance} km</span>}{session.time && <span>{timeLabel(session.time)}</span>}{session.type === 'course' && session.distance && session.time && <span className="pace-pill">{paceFor(session.distance, session.time)} / km</span>}</div>{session.description && <p className="session-description">{session.description}</p>}</div><div className="session-actions"><button className={`done-button ${session.done ? 'done' : ''}`} onClick={onDone} title={session.done ? 'Marquer comme à faire' : 'Marquer comme terminée'}><Check size={16}/></button><button className="icon-button" onClick={onEdit} aria-label="Modifier la séance"><Pencil size={15}/></button><button className="icon-button delete-button" onClick={onDelete} aria-label="Supprimer la séance"><Trash2 size={15}/></button></div></article> }
+
+function SessionModal({ initial, onClose, onSave, weeks, daysPerWeek }) {
+  const [form, setForm] = useState({ type: 'footing', title: '', description: '', distance: '', time: '', ...initial })
+  const set = (key, value) => setForm(f => ({ ...f, [key]: value })), pace = paceFor(form.distance, form.time)
+  return <Modal title={initial.title ? 'Modifier la séance' : 'Nouvelle séance'} onClose={onClose} wide><form className="form-body" onSubmit={e => { e.preventDefault(); onSave({ ...form, distance: form.distance ? Number(form.distance) : '', time: form.time ? Number(form.time) : '' }) }}><div className="form-row"><label className="field">Semaine<select value={form.week} onChange={e => set('week', Number(e.target.value))}>{Array.from({ length: weeks }, (_, i) => <option key={i} value={i}>Semaine {i + 1}</option>)}</select></label><label className="field">Jour<select value={form.day} onChange={e => set('day', Number(e.target.value))}>{Array.from({ length: daysPerWeek }, (_, i) => <option key={i} value={i}>Jour {i + 1}</option>)}</select></label></div><div className="field"><span className="field-label">Type de séance</span><div className="type-picker">{Object.entries(TYPES).map(([key, t]) => { const Icon = t.icon; return <button type="button" key={key} className={`type-option ${form.type === key ? 'type-chosen' : ''}`} style={{ '--type-color': t.color, '--type-tint': t.tint }} onClick={() => set('type', key)}><Icon size={17}/><span>{t.label}</span>{form.type === key && <Check size={14}/>}</button> })}</div></div><label className="field">Nom de la séance<input value={form.title} onChange={e => set('title', e.target.value)} placeholder={form.type === 'course' ? 'Ex. 10 km — objectif personnel' : 'Ex. Footing récupération'} /></label>{(form.type === 'course' || form.type === 'longue') && <div className="form-row"><label className="field">Distance <span className="input-suffix"><input type="number" min="0" step="0.1" value={form.distance} onChange={e => set('distance', e.target.value)} placeholder="10"/><span>km</span></span></label>{form.type === 'course' ? <label className="field">Temps visé <span className="input-suffix"><input type="number" min="1" step="1" value={form.time} onChange={e => set('time', e.target.value)} placeholder="50"/><span>min</span></span></label> : <div className="field helper-field"><span className="field-label">Sortie longue</span><small>Ajoutez les détails du bloc seuil dans la description.</small></div>}</div>}{form.type === 'course' && <div className={`pace-result ${pace ? 'pace-ready' : ''}`}><span className="pace-result-icon"><Activity size={17}/></span><div><span>ALLURE CIBLE</span><strong>{pace || '—:— / km'}</strong></div><small>{pace ? 'Allure moyenne à tenir pour atteindre votre objectif' : 'Saisissez une distance et un temps visé'}</small></div>}<label className="field">Description & spécificités <textarea rows="4" value={form.description} onChange={e => set('description', e.target.value)} placeholder={form.type === 'longue' ? 'Ex. 15 km dont 3 × 8 min au seuil, récupération 2 min…' : 'Consignes, sensations, allure, matériel… Écrivez librement.'}/></label><div className="modal-actions"><button type="button" className="button button-quiet" onClick={onClose}>Annuler</button><button className="button button-primary" type="submit"><Save size={16}/> Enregistrer la séance</button></div></form></Modal>
+}
+function PlanModal({ onClose, onCreate }) { const [name, setName] = useState('Mon nouveau plan'), [weeks, setWeeks] = useState(8), [days, setDays] = useState(3); return <Modal title="Créer un nouveau plan" onClose={onClose}><form className="form-body" onSubmit={e => { e.preventDefault(); onCreate({ name, weeks: Number(weeks), days: Number(days) }) }}><p className="modal-intro">Définissez votre cadre. Vous pourrez ensuite ajouter et modifier chaque séance à la main.</p><label className="field">Nom du plan<input required maxLength="48" value={name} onChange={e => setName(e.target.value)} placeholder="Ex. Objectif semi-marathon"/></label><div className="form-row"><label className="field">Nombre de semaines<input type="number" min="1" max="104" value={weeks} onChange={e => setWeeks(e.target.value)} required/></label><label className="field">Jours par semaine<select value={days} onChange={e => setDays(e.target.value)}>{Array.from({ length: 7 }, (_, i) => <option key={i} value={i + 1}>{i + 1} jours</option>)}</select></label></div><div className="plan-note"><CalendarDays size={16}/><span>Votre plan sera créé avec {weeks || 0} semaines et {days} jours par semaine. Les séances sont à votre main.</span></div><div className="modal-actions"><button type="button" className="button button-quiet" onClick={onClose}>Annuler</button><button className="button button-primary" type="submit"><Plus size={16}/> Créer le plan</button></div></form></Modal> }
