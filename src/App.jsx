@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Activity, CalendarDays, Check, ChevronDown, ClipboardList, Copy, Flag, Footprints, Flame, MoreHorizontal, Pencil, Plus, Save, Trash2, Trophy, X } from 'lucide-react'
 import './session-details.css'
 import './plan-matrix.css'
+import './session-preview.css'
 
 const TYPES = {
   footing: { label: 'Footing', icon: Footprints, color: '#619b72' },
@@ -159,7 +160,17 @@ function SessionModal({ initial, onClose, onSave, weeks, daysPerWeek }) {
     {(race || long || form.type === 'footing') && <div className="form-row"><DistanceField label={long ? 'Distance hors blocs' : 'Distance'} value={form.distance} unit={form.distanceUnit} onValue={value => set('distance', value)} onUnit={value => set('distanceUnit', value)} />{race && <label className="field">Temps visé (min)<input type="number" min="1" value={form.time} onChange={event => set('time', event.target.value)} /></label>}</div>}
     {interval && <div className="detail-panel"><div className="detail-panel-title"><Flame size={16} /> Échauffement et retour au calme · inclus dans le volume</div><div className="form-row"><DistanceField label="Échauffement" value={form.warmupDistance} unit={form.warmupUnit} onValue={value => set('warmupDistance', value)} onUnit={value => set('warmupUnit', value)} /><DistanceField label="Retour au calme" value={form.cooldownDistance} unit={form.cooldownUnit} onValue={value => set('cooldownDistance', value)} onUnit={value => set('cooldownUnit', value)} /></div></div>}
     {race && <div className="pace-result pace-ready"><span>ALLURE CIBLE</span><strong>{targetPace(form.distance, form.distanceUnit, form.time) || '—:—/km'}</strong></div>}
-    <label className="field">Description & spécificités<textarea rows="3" value={form.description} onChange={event => set('description', event.target.value)} placeholder="Consignes, sensations, allure, matériel…" /></label><div className="modal-actions"><button type="button" className="button button-quiet" onClick={onClose}>Annuler</button><button className="button button-primary" type="submit"><Save size={16} /> Enregistrer</button></div>
+    <label className="field">Description & spécificités<textarea rows="3" value={form.description} onChange={event => set('description', event.target.value)} placeholder="Consignes, sensations, allure, matériel…" /></label>
+    <section className="session-preview" aria-label="Aperçu de la séance">
+      <span className="eyebrow">APERÇU DE LA SÉANCE</span>
+      <strong>{form.title || TYPES[form.type]?.label || TYPES.footing.label}</strong>
+      <p>{describe(form) || 'Les détails saisis apparaîtront ici.'}</p>
+      <div>
+        {sessionKm(form) > 0 && <span>{formatKm(sessionKm(form))} km au total</span>}
+        {race && form.distance && form.time && <span>{targetPace(form.distance, form.distanceUnit, form.time)} / km</span>}
+      </div>
+    </section>
+    <div className="modal-actions"><button type="button" className="button button-quiet" onClick={onClose}>Annuler</button><button className="button button-primary" type="submit"><Save size={16} /> Enregistrer</button></div>
   </form></Modal>
 }
 function PlanModal({ onClose, onCreate }) {
