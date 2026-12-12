@@ -1,0 +1,29 @@
+.week-tab.week-race {
+  border-color: #e7aaa1;
+  background: #fff0ed;
+  color: #a9473b;
+}
+
+.week-tab.week-race:hover {
+  border-color: #d77b70;
+}
+
+.week-tab.week-race.week-active {
+  border-color: #bd574b;
+  background: #bd574b;
+  color: #fff;
+  box-shadow: 0 3px 8px #bd574b35;
+}
+
+.race-indicator {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+@media (max-width: 650px) {
+  .session-actions .delete-button {
+    display: grid;
+  }
+}
