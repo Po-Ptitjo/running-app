@@ -94,6 +94,10 @@ export default function App() {
     editPlan(plan.id, item => ({ ...item, weeks: item.weeks.map((entry, weekIndex) => weekIndex === session.week ? { ...entry, days: entry.days.map((day, dayIndex) => dayIndex === session.day ? { ...session, week: undefined, day: undefined } : day) } : entry) }))
     setSessionEditor(null)
   }
+  const deleteSession = (weekIndex, dayIndex) => {
+    editWeek(weekIndex, item => ({ ...item, days: item.days.map((session, index) => index === dayIndex ? null : session) }))
+    setSessionEditor(null)
+  }
   const createPlan = ({ name, weeks: weekCount, days }) => {
     const created = makePlan(name, weekCount, days)
     setPlans(all => [...all, created]); setActiveId(created.id); setWeek(0); setView('plan'); setPlanEditor(false)
@@ -128,7 +132,7 @@ export default function App() {
         <footer className="page-footer"><span>RUNPACE <i>·</i> VOTRE PLAN, VOTRE ALLURE</span><span>Vos données restent sur cet appareil.</span></footer>
       </main>
     </div>
-    {sessionEditor && plan && <SessionModal key={`${sessionEditor.week}-${sessionEditor.day}`} initial={sessionEditor} onClose={() => setSessionEditor(null)} onSave={saveSession} weeks={plan.weeks.length} daysPerWeek={plan.daysPerWeek || maxDays} />}
+    {sessionEditor && plan && <SessionModal key={`${sessionEditor.week}-${sessionEditor.day}`} initial={sessionEditor} onClose={() => setSessionEditor(null)} onSave={saveSession} onDelete={plan.weeks[sessionEditor.week]?.days[sessionEditor.day] ? () => deleteSession(sessionEditor.week, sessionEditor.day) : undefined} weeks={plan.weeks.length} daysPerWeek={plan.daysPerWeek || maxDays} />}
     {planEditor && <PlanModal onClose={() => setPlanEditor(false)} onCreate={createPlan} />}
   </div>
 }
@@ -145,7 +149,7 @@ function PlanMatrix({ plan, onOpen }) {
   return <div className="matrix-scroll"><table className="plan-matrix"><thead><tr><th className="matrix-corner">JOUR / SEMAINE</th>{plan.weeks.map((item, weekIndex) => { const total = item.days.reduce((sum, session) => sum + sessionKm(session), 0); const race = item.days.some(session => session?.type === 'course'); return <th key={weekIndex} className={race ? 'matrix-race' : ''}><span className="matrix-week-label">SEMAINE {String(weekIndex + 1).padStart(2, '0')}{race && <Flag size={12} />}</span><span className="matrix-week-volume">{formatKm(total)} km{Number(item.targetKm) > 0 && <small> / {formatKm(Number(item.targetKm))} km</small>}</span></th> })}</tr></thead><tbody>{Array.from({ length: rows }, (_, dayIndex) => <tr key={dayIndex}><th className="matrix-day">JOUR {dayIndex + 1}</th>{plan.weeks.map((item, weekIndex) => { const session = item.days[dayIndex]; const type = session ? TYPES[session.type] || TYPES.footing : null; return <td key={weekIndex} className={session?.type === 'course' ? 'matrix-course-cell' : ''}>{session ? <button className={`matrix-session ${session.done ? 'matrix-done' : ''}`} onClick={() => onOpen(weekIndex, dayIndex)} title="Ouvrir cette séance"><span className="matrix-session-top"><i style={{ background: type.color }} /><strong>{session.title || type.label}</strong><span className={`matrix-status ${session.done ? 'status-done' : ''}`}>{session.done ? '✓' : '○'}</span></span><span className="matrix-type">{type.label}{session.intensity ? ` · ${session.intensity}` : ''}</span><span className="matrix-description">{describe(session) || 'Aucun détail'}</span><span className="matrix-distance">{sessionKm(session) > 0 ? `${formatKm(sessionKm(session))} km` : ''}</span></button> : <span className="matrix-empty">—</span>}</td> })}</tr>)}<tr className="matrix-goal-row"><th className="matrix-day">OBJECTIF KM</th>{plan.weeks.map((item, index) => <td key={index}><span className="matrix-goal">{Number(item.targetKm) > 0 ? `${formatKm(Number(item.targetKm))} km` : '—'}</span></td>)}</tr></tbody></table></div>
 }
 
-function SessionModal({ initial, onClose, onSave, weeks, daysPerWeek }) {
+function SessionModal({ initial, onClose, onSave, onDelete, weeks, daysPerWeek }) {
   const [form, setForm] = useState({ type: 'footing', title: '', description: '', distance: '', distanceUnit: 'km', time: '', intensity: '', reps: '', blockMode: 'time', blockDistance: '', blockDistanceUnit: 'm', blockTime: '', pace: '', recoveryMode: 'time', recoveryDistance: '', recoveryUnit: 'm', recoveryTime: '', warmupDistance: '', warmupUnit: 'km', cooldownDistance: '', cooldownUnit: 'km', thresholdReps: '', thresholdMode: 'time', thresholdDistance: '', thresholdDistanceUnit: 'km', thresholdTime: '', thresholdPace: '', thresholdRecoveryMode: 'time', thresholdRecoveryDistance: '', thresholdRecoveryUnit: 'm', thresholdRecoveryTime: '', ...initial })
   const set = (key, value) => setForm(previous => ({ ...previous, [key]: value }))
   const interval = form.type === 'fractionne', long = form.type === 'longue', race = form.type === 'course'
@@ -171,7 +175,7 @@ function SessionModal({ initial, onClose, onSave, weeks, daysPerWeek }) {
         {race && form.distance && form.time && <span>{targetPace(form.distance, form.distanceUnit, form.time)} / km</span>}
       </div>
     </section>
-    <div className="modal-actions"><button type="button" className="button button-quiet" onClick={onClose}>Annuler</button><button className="button button-primary" type="submit"><Save size={16} /> Enregistrer</button></div>
+    <div className="modal-actions"><button type="button" className="button button-quiet" onClick={onClose}>Annuler</button>{onDelete && <button type="button" className="button button-quiet" style={{ color: '#bd6d63', borderColor: '#ead9d6' }} onClick={onDelete}><Trash2 size={16} /> Effacer</button>}<button className="button button-primary" type="submit"><Save size={16} /> Enregistrer</button></div>
   </form></Modal>
 }
 function PlanModal({ onClose, onCreate }) {
